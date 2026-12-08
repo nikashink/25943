@@ -4,16 +4,17 @@ cd "$(dirname "$0")"
 
 TASK=${PWD##*/}
 SOCKET="/tmp/${TASK}_shinkareva.sock"
-LINES=${1:-5000}
+BLOCKS=${1:-40}
+DELAY=${2:-3}
 
-# компилируем сервер и клиент
+# собираем программы
 make
 
-# запускаем сервер в фоне и сохраняем его pid
-./server "$SOCKET" 3 > server.log 2>&1 &
+# запускаем сервер для двух клиентов
+./server "$SOCKET" 2 > server.log 2>&1 &
 server_pid=$!
 
-# при ошибке не оставляем сервер работающим
+# при ошибке завершаем сервер
 trap 'kill "$server_pid" 2>/dev/null || true' EXIT
 
 sleep 1
@@ -24,26 +25,22 @@ if ! kill -0 "$server_pid" 2>/dev/null; then
     exit 1
 fi
 
-# одновременно запускаем трех клиентов
-./client "$SOCKET" 1 "$LINES" > client1.log &
+# одновременно запускаем клиентов a и b
+./client "$SOCKET" A "$BLOCKS" "$DELAY" > clientA.log &
 p1=$!
 
-./client "$SOCKET" 2 "$LINES" > client2.log &
+./client "$SOCKET" B "$BLOCKS" "$DELAY" > clientB.log &
 p2=$!
 
-./client "$SOCKET" 3 "$LINES" > client3.log &
-p3=$!
-
-# ожидаем завершения всех процессов
+# дожидаемся окончания передачи
 wait "$p1"
 wait "$p2"
-wait "$p3"
 wait "$server_pid"
 
 trap - EXIT
 
-# выводим скорость и определяем самого быстрого клиента
-awk '
+# выводим результаты измерений
+nawk '
 $1 == "CLIENT" {
     printf "Клиент %s: %.3f с, %.2f КиБ/с, %s байт\n",
            $2, $3, $4, $5
@@ -64,7 +61,7 @@ END {
         printf "Средняя скорость: %.2f КиБ/с\n",
                sum_speed / total_clients
     }
-}' client1.log client2.log client3.log
+}' clientA.log clientB.log
 
-printf '\nПример вывода сервера:\n'
-head -n 5 server.log
+printf '\nЧередование блоков клиентов:\n'
+head -n 30 server.log
